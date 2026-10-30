@@ -121,8 +121,8 @@ engine is at `build-sycl/sycl/strata`, so use `-S sycl` or set `STRATA_SYCL_BIN`
 
 Setup continues with `engine/sycl/setup_intel.py`, which finds the Arc in sysfs, uses the SYCL engine you built, and writes the
 config and `run-<model>.sh`. On a card under 12 GB or an `i915` card (the A-series) it writes the small-card config
-([INTEL.md](INTEL.md#arc-a750-and-the-other-alchemist-cards)). It downloads and packs the model the usual way. Windows has no
-path: `setup --backend sycl` on Windows stops and points here.
+([INTEL.md](INTEL.md#arc-a750-and-the-other-alchemist-cards)). It downloads and packs the model the usual way. Windows runs the
+same script with the card read from Windows' device list instead of sysfs (Windows below).
 
 Things that matter on an Arc (details in [INTEL.md](INTEL.md)):
 
@@ -157,7 +157,8 @@ Things that matter on an Arc (details in [INTEL.md](INTEL.md)):
 
 ## Tested cards
 
-> **Measured on:** the hardware in each row, Linux. Versions are the engine version of that report, not the current release.
+> **Measured on:** the hardware in each row (the last on Windows). Versions are the engine version of that report, not
+the current release.
 
 | Who | Hardware | Result | Reported in |
 | --- | --- | --- | --- |
@@ -170,6 +171,7 @@ Things that matter on an Arc (details in [INTEL.md](INTEL.md)):
 | Maintainers | Arc Pro B70 32 GB (xe), 0.1.40.2 and later | Flash-Next IQ3_S with 11.5k of 24.6k experts resident: 10-prompt gate passes, prompt 980-1,000 tok/s on 4K tokens, decode 30 (prose) to 41 (code) tok/s | [INTEL.md](INTEL.md#arc-pro-b70-with-a-model-that-does-not-fit-flash-next-iq3_s) |
 | Maintainers | Arc A750 8 GB (i915) | Flash-Next IQ3_XXS about 10-19 tok/s decode | [INTEL.md](INTEL.md#arc-a750-and-the-other-alchemist-cards) |
 | Maintainers | 2x Arc Pro B65 32 GB (xe), 0.2.8 | Flash-Next IQ3_S, every expert in VRAM, the JIT package build: decode 71-83 tok/s (chat, JSON, code), prompts 1,261 / 1,511 / 1,628 tok/s at 4K / 8K / 16K | the bullet above |
+| Tester | Intel Arc B390 iGPU (`8086:b082`, Core Ultra X7 358H, 31.5 GB RAM), **Windows**, driver 32.0.101.9150, oneAPI 2026.1.1, engine 0.1.54 built from source with `icx` | Flash-Next IQ1_M, `--spec 6`, 8K context, Level Zero: 21.70 GiB free of the shared pool, 9,552 of 12,288 experts resident (18.19 GiB, filled at 1.23 GB/s), 21.8 GB/s host to device; 32 greedy tokens at 10.5 tok/s (14 of 14 drafts accepted), first token after 15.7 s | this change |
 
 Two cards on `xe` (2x Arc Pro B70, IQ3_S, 0.1.44): `--layer-split auto` picked a split at about 11 tok/s where
 `--layer-split 30` ran about 54. The auto choice now prefers the split with the most VRAM headroom (above).
@@ -203,6 +205,10 @@ RAM. On Linux the engine plans such a GPU as one pool of memory with the system 
 > 24,576 experts were in one 39.97 GiB cache with no mirror, and at least 6.2 GiB of RAM stayed available. Decode: 26.3 tok/s on
 > a code prompt and 20.4 on the answer to a 6K prompt (19.1 and 13.3 before this planning, with a cache of 8,400-13,400 slots
 > and a 19-25 GiB mirror). A 6K prompt is read at about 335 tok/s, against about 394 before.
+
+**Tested on one machine only, and still not covered:** an integrated Arc other than the B390, more than one card in a Windows
+PC, prompts longer than a few tokens measured for speed, 32K-128K contexts, and pictures on the B390. The B390 row below is one
+session of 32 greedy tokens on a 4-token prompt; treat its decode figure as a working check, not a speed claim.
 
 ## Windows
 

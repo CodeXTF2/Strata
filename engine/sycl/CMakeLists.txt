@@ -325,6 +325,14 @@ else()
   target_link_options(strata_prefill PUBLIC -qmkl=sequential)
 endif()
 target_link_libraries(strata_prefill PUBLIC strata_engine)
+if(WIN32)
+  # -qmkl=sequential adds the MKL import libraries by itself on Linux; on Windows it adds none, and the
+  # oneapi::mkl::blas (SYCL) domain lives in its own DLL import library. Sequential/ILP64, as -qmkl picks.
+  find_library(STRATA_MKL_SYCL_BLAS mkl_sycl_blas_dll HINTS $ENV{MKLROOT}/lib)
+  find_library(STRATA_MKL_ILP64 mkl_intel_ilp64_dll HINTS $ENV{MKLROOT}/lib)
+  find_library(STRATA_MKL_CORE mkl_core_dll HINTS $ENV{MKLROOT}/lib)
+  target_link_libraries(strata_prefill PUBLIC ${STRATA_MKL_SYCL_BLAS} ${STRATA_MKL_ILP64} ${STRATA_MKL_CORE})
+endif()
 
 # Optional TLA data movement for exact FP32 sparse prompt attention on B70.
 # A caller-provided header checkout avoids adding a download to default builds.
