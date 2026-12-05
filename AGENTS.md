@@ -102,7 +102,6 @@ python terminal/tools/iq_pack.py --gguf model-work\qwen4-trunk40.gguf --out mode
 python terminal/tools/strata_tokenizer.py --gguf model-work\qwen4-trunk40.gguf --out model-work\pack-trunk40
 python terminal/tools/make_profile.py --n-layer 40 --n-expert 256 --no-base --out model-work\expert-profile.bin
 python terminal/tools/mtp_qwen4_rt.py --gguf $S1 --out model-work\mtp-rt
-python terminal/tools/qwen4_effort_map.py model-work\pack-trunk40\tokenizer\chat_template.jinja
 ```
 
 Check that `model-work\pack-trunk40\native_experts.txt` exists. If it is missing, `iq_pack.py` stopped early, usually
@@ -139,7 +138,7 @@ engine's log is `model-work\strata-engine.log`.
 | `joint_matrix ... is not supported on this device` | Wrong package for this GPU (section 1). |
 | `no progress for 60 s ... waiting for the GPU to reach layer 1`, or `DEVICE_LOST` | Windows' GPU watchdog reset the iGPU. Check that the config still has `--stream-experts` and `STRATA_VERIFY_NO_HOST=1`. Update the driver. |
 | `the GPU stopped waiting for the window's first flag (PLE rows)` | Should not happen on this branch (`STRATA_PLE_PRELAUNCH`). If it does, check the PLE shard is on a local SSD. |
-| HTTP 400 `Unexpected reasoning effort medium` | The template step in section 5 was skipped. Run `qwen4_effort_map.py`. |
+| HTTP 400 `Unexpected reasoning effort medium` | Qwen4's chat template accepts only `xhigh`, `high`, `low` and `off`. Set the client to one of those. |
 | `0 of N drafts accepted` with MTP on | `model-work\mtp-rt\experts.txt` is missing. Run `mtp_qwen4_rt.py` again. |
 | `sycl9.dll` or another DLL not found | The zip was not extracted into the checkout's root, or `strata.exe` was moved away from its DLLs. |
 
