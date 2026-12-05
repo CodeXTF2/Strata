@@ -133,3 +133,5 @@ _tmp_audit/
 /strata-run.log
 /strata-trial.log
 /build-sg16.log
+/build-win-arl/
+/build-arl.log

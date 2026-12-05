@@ -136,6 +136,18 @@ inline bool intel_gpu_xe3(const sycl::device& d) {
     }
     return false;
 }
+// Is this GPU an Arrow Lake-H iGPU (Arc 130T / 140T, Xe-LPG+)?  Its EUs are Xe-HPG's (Alchemist's) with DPAS added:
+// 8-lane systolic arrays, so the XMX kernels it can run are the DG2 8x8x16 / sub-group 8 ones (a build WITHOUT
+// STRATA_SYCL_XMX_SG16, build-arl-intel.bat).  Arrow Lake-U / -S and Meteor Lake (Xe-LPG without XMX) are not matched.
+inline bool intel_gpu_arl_h(const sycl::device& d) {
+    if (!d.is_gpu()) return false;
+    try {
+        namespace exp = sycl::ext::oneapi::experimental;
+        return d.get_info<exp::info::device::architecture>() == exp::architecture::intel_gpu_arl_h;
+    } catch (...) {
+    }
+    return false;
+}
 // What STRATA_INTEL_GEN asks for (battlemage | alchemist | unknown), or -1 when it is unset: a way to measure a GPU on
 // another generation's kernels, and to take one back off them.
 inline int intel_gpu_gen_override() {
@@ -169,6 +181,9 @@ inline IntelGpuGen intel_gpu_gen(const sycl::device& d) {
     // #6448: an Xe3 GPU runs the Battlemage kernels and gets their defaults.  STRATA_INTEL_GEN=unknown takes it back
     // off them.
     if (intel_gpu_xe3(d)) return IntelGpuGen::Battlemage;
+    // An Arrow Lake-H iGPU (Xe-LPG+) has Alchemist's EUs and XMX shape: it gets the Alchemist kernels and defaults
+    // (untested on the hardware; STRATA_INTEL_GEN=unknown takes it back to the generic ones).
+    if (intel_gpu_arl_h(d)) return IntelGpuGen::Alchemist;
     std::string n;
     try { n = d.get_info<sycl::info::device::name>(); } catch (...) { return IntelGpuGen::Unknown; }
     if (n.find("Intel") == std::string::npos) return IntelGpuGen::Unknown;
