@@ -135,8 +135,20 @@ def intel_devices(drm: str | os.PathLike = "/sys/class/drm", ask=level_zero_inte
 
 
 def intel_gpus(drm: str | os.PathLike = "/sys/class/drm", ask=level_zero_integrated) -> list[dict]:
-    """Intel discrete GPUs from sysfs: vendor 0x8086 under the xe or i915 driver, named by PCI device id. VRAM comes
-    from the id table, else from the size of the card's VRAM BAR. Integrated GPUs are left out (intel_devices)."""
+    """Intel Arc adapters from the Windows registry or Linux DRM."""
+    if S.WIN:
+        from strata_control.engine_component import windows_display_adapters
+        found = []
+        for adapter in windows_display_adapters():
+            if str(adapter.get("vendor")) != "8086":
+                continue
+            devid = f'{int(adapter.get("device") or 0):04x}'
+            integrated = devid in INTEL_INTEGRATED
+            name = INTEL_ARC.get(devid, (None, 0))[0] or INTEL_INTEGRATED.get(devid)
+            found.append({"index": len(found), "name": f"Intel {name}" if name else str(adapter.get("name") or f"Intel GPU {devid}"),
+                          "vram_gb": S.ram_gb() if integrated else float(adapter.get("vram_gb") or 0),
+                          "arch": "xe", "driver": "xe", "devid": devid, "integrated": integrated})
+        return found
     return intel_devices(drm, ask)[0]
 
 
@@ -496,7 +508,7 @@ def to_sycl(cfg: dict, exe: Path, ram: float, keep: dict, vram_gb: float = 0.0, 
 
 
 def install(argv) -> None:
-    intel, igpus = ([], []) if S.WIN else intel_devices()
+    intel, igpus = (intel_gpus(), []) if S.WIN else intel_devices()
     if not intel and igpus:
         S.fail(IGPU_WHAT.format(names="; ".join(igpus)), IGPU_NEXT)
     if not intel:

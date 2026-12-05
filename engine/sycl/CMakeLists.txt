@@ -71,7 +71,10 @@ if(STRATA_SYCL_SPIN_MAX)
   add_compile_definitions(STRATA_SYCL_SPIN_MAX=${STRATA_SYCL_SPIN_MAX}u)
 endif()
 set(_sycl_flags -fsycl)
-if(STRATA_SYCL_AOT MATCHES "^(bmg|lnl)")
+# A JIT (SPIR-V) build defaults to the DG2 8x8x16 shapes; Xe2 / Xe3 iGPUs (Lunar Lake, Panther Lake Arc B390) reject them at run time,
+# so a JIT build for those sets STRATA_SYCL_XMX_SG16=ON.
+option(STRATA_SYCL_XMX_SG16 "XMX kernels on sub-group 16, joint_matrix 8x16x16 (Xe2/Xe3), also for a JIT build" OFF)
+if(STRATA_SYCL_XMX_SG16 OR STRATA_SYCL_AOT MATCHES "^(bmg|lnl|ptl)")
   add_compile_definitions(STRATA_XMX_SG16=1)   # the grouped XMX kernels on sub-group 16, joint_matrix 8x16x16 (Xe2)
 elseif(STRATA_SYCL_AOT MATCHES "^pvc")
   add_compile_definitions(STRATA_NO_DG2_XMX=1)   # the grouped XMX kernels (sub-group 8, 8x8x16) do not compile for Xe2 / Xe-HPC

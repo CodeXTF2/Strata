@@ -74,6 +74,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gguf", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--with-embd-head", action="store_true",
+                    help="also write token_embd/output (the engine reads both from the main model, so they are unused)")
     ap.add_argument("--plus-one-norms", action="store_true",
                     help="GemmaRMSNorm weights are stored as w-1: add 1 before writing (the Flash-Next checkpoint's convention)")
     a = ap.parse_args()
@@ -95,6 +97,13 @@ def main() -> int:
 
     def raw_bytes(name: str) -> bytes:
         return np.ascontiguousarray(T[name].data).tobytes()
+
+    def q8_bytes(name: str) -> bytes:
+        """Q8_0 bytes of a 2-D tensor: raw when it is Q8_0 already, else dequantized and re-quantized (an in-file
+        MTP block of a UD/K-quant GGUF, e.g. Q4_K)."""
+        if int(T[name].tensor_type) == int(Q.Q8_0):
+            return raw_bytes(name)
+        return q8_0(mat(name))
 
     def norm_values(name: str) -> np.ndarray:
         v = vals(name)
@@ -141,7 +150,7 @@ def main() -> int:
                      ("blk.40.attn_v.weight", "self_attn.v_proj.weight"),
                      ("blk.40.attn_output.weight", "self_attn.o_proj.weight")):
         t = T[src]
-        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
+        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), q8_bytes(src))
     for src, dst in (("blk.40.attn_q_norm.weight", "self_attn.q_norm.weight"),
                      ("blk.40.attn_k_norm.weight", "self_attn.k_norm.weight")):
         g = norm_values(src)
@@ -151,9 +160,9 @@ def main() -> int:
     for src, dst in (("blk.40.ffn_gate_shexp.weight", "mlp.shared_expert.gate_proj.weight"),
                      ("blk.40.ffn_up_shexp.weight", "mlp.shared_expert.up_proj.weight")):
         t = T[src]
-        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
+        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), q8_bytes(src))
     t = T["blk.40.ffn_down_shexp.weight"]
-    o.add("mlp.shared_expert.down_proj.weight", "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes("blk.40.ffn_down_shexp.weight"))
+    o.add("mlp.shared_expert.down_proj.weight", "q8_0", int(t.shape[1]), int(t.shape[0]), q8_bytes("blk.40.ffn_down_shexp.weight"))
     # the runtime reads both of these through bf16(): the router scores and the shared-expert gate are BF16
     rg = mat("blk.40.ffn_gate_inp.weight")
     o.add("mlp.gate.weight", "bf16", rg.shape[0], rg.shape[1], bf16(rg))
@@ -161,7 +170,7 @@ def main() -> int:
     o.add("mlp.shared_expert_gate.weight", "bf16", 1, sg.size, bf16(sg))
 
     # ---- embedding / head
-    for src in ("token_embd.weight", "output.weight"):
+    for src in (("token_embd.weight", "output.weight") if a.with_embd_head else ()):
         t = T[src]
         o.add(src, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
 
@@ -169,22 +178,24 @@ def main() -> int:
 
     # ---- routed experts: Q8_0 gate/up/down per expert -> the native [gate | up | down] blob
     gt, ut, dt = T["blk.40.ffn_gate_exps.weight"], T["blk.40.ffn_up_exps.weight"], T["blk.40.ffn_down_exps.weight"]
-    for t, name in ((gt, "gate"), (ut, "up"), (dt, "down")):
-        if int(t.tensor_type) != int(Q.Q8_0):
-            raise SystemExit(f"{name} experts are {t.tensor_type}, not Q8_0")
     ne = int(gt.shape[2])
     h, ff = int(gt.shape[0]), int(gt.shape[1])
     gu_row = (h // 32) * 34
     d_row = (ff // 32) * 34
-    gbytes = np.ascontiguousarray(gt.data).reshape(ne, ff, gu_row)
-    ubytes = np.ascontiguousarray(ut.data).reshape(ne, ff, gu_row)
-    dbytes = np.ascontiguousarray(dt.data).reshape(ne, h, d_row)
+
+    def expert_q8(t, e: int, rows: int, cols: int) -> bytes:
+        """expert e of a 3-D expert tensor as Q8_0 rows: raw slice when Q8_0, else dequantize + re-quantize."""
+        d = np.ascontiguousarray(t.data).reshape(ne, -1)[e]
+        if int(t.tensor_type) == int(Q.Q8_0):
+            return d.tobytes()
+        v = gguf.quants.dequantize(d, t.tensor_type).astype(np.float32).reshape(rows, cols)
+        return q8_0(v)
+
     blob = 2 * ff * gu_row + h * d_row
     with open(out / "experts.bin", "wb") as f:
         for e in range(ne):
-            f.write(gbytes[e].tobytes())
-            f.write(ubytes[e].tobytes())
-            f.write(dbytes[e].tobytes())
+            for part in (expert_q8(gt, e, ff, h), expert_q8(ut, e, ff, h), expert_q8(dt, e, h, ff)):
+                f.write(part)
     (out / "experts.txt").write_text(
         "format native\n"
         f"gu_type {int(Q.Q8_0)}\n"

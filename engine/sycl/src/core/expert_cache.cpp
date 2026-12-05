@@ -8,6 +8,7 @@
 #include "strata/sycl_doorbell.hpp"
 #include "strata/core/expert_cache.hpp"
 #include "strata/core/uma.hpp"
+#include "strata/platform/memory.hpp"
 
 // #533's segmented cache uses CUDA's virtual memory management (cuMem*): not on HIP, neither the RDNA backend nor
 // the gfx906 compat build (PR #638), which compiles this file as HIP without STRATA_USE_HIP
@@ -145,6 +146,23 @@ size_t uma_free_bytes(size_t total_b) {
 // On an integrated GPU (#6448) the figure is uma_free_bytes(), capped at the device's global memory.
 size_t device_free_bytes() try {
     size_t free_b = 0, total_b = 0;
+#if defined(_WIN32)
+    // WDDM reports the B390's usable system RAM as a per-process adapter budget.
+    // Cap it by currently available physical RAM so the cache cannot evict the desktop.
+    uint32_t did = 0;
+    try { did = (uint32_t) dpct::get_current_device().get_info<sycl::ext::intel::info::device::device_id>(); }
+    catch (...) {}
+    uint64_t budget = 0, usage = 0;
+    bool integrated = false;
+    std::string why;
+    if (strata::platform::gpu_shared_memory_budget_intel(did, budget, usage, integrated, why) && integrated) {
+        const uint64_t head = uma_headroom_bytes();
+        const uint64_t available = strata::platform::available_physical_memory();
+        const uint64_t driver_room = budget > usage ? budget - usage : 0;
+        const uint64_t room = std::min(driver_room, available);
+        return (size_t) (room > head ? room - head : 0);
+    }
+#endif
     if (device_unified_memory())
         return uma_free_bytes((size_t) dpct::get_current_device().get_device_info().get_global_mem_size());
     /*

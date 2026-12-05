@@ -127,3 +127,9 @@ node_modules/
 
 # scratch folder of local audit scripts (never committed)
 _tmp_audit/
+/model-work/
+/build-win-qwen4/
+/strata-stall-*.dmp
+/strata-run.log
+/strata-trial.log
+/build-sg16.log

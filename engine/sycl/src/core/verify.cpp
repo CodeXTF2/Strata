@@ -2477,7 +2477,17 @@ bool Verifier::run(int T, const int32_t *tokens, int64_t pos0, PoolMultiFn pool,
     // queue boundaries between them (no mid-kernel host signalling); the all-resident graph gets its one flag (the PLE
     // rows are in place) before launch.
     const bool stepped_run = g_stepped && !ar_on() && std::getenv("STRATA_VERIFY_EAGER") == nullptr && !seg_[T].empty();
-    const bool stepped_ar = g_stepped && ar_on() && !(g_test_stall > 0 && windows + 1 == g_test_stall);
+    // STRATA_PLE_PRELAUNCH (default on for an integrated GPU, =0 off, =1 on anywhere): read the window's PLE rows and
+    // raise flag 1 BEFORE the all-resident graph launches, as the stepped window does.  After launch the GPU reaches
+    // layer 1 and spins a bounded number of reads on flag 1 while the host reads the rows from the SSD; on an Arc
+    // B390 (Windows) a 1-token window ran out of that spin on a slow read ("the GPU stopped waiting for the window's
+    // first flag (PLE rows) of layer 1"), several times per 600-token answer.  Costs only the overlap with layer 0.
+    static const bool ple_prelaunch = [] {
+        if (const char* e = std::getenv("STRATA_PLE_PRELAUNCH")) return e[0] != '\0' && e[0] != '0';
+        try { return dpct::get_current_device().get_info<sycl::info::device::host_unified_memory>(); }
+        catch (...) { return false; }
+    }();
+    const bool stepped_ar = (g_stepped || ple_prelaunch) && ar_on() && !(g_test_stall > 0 && windows + 1 == g_test_stall);
     if (stepped_ar) {
         if (do_ple) {
             const Clock::time_point tp = Clock::now();
